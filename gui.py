@@ -2,15 +2,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime
 
-
-# =======================================================
-# YARDIMCI: YUVARLAK DİKDÖRTGEN ÇİZİMİ
-# =======================================================
-#
-# Tkinter Canvas'ta gerçek "border-radius" yok. Bu yüzden
-# köşe noktalarını üretip smooth=True ile poligonu
-# yuvarlatıyoruz. Butonlar, rozetler ve kartlar bunu kullanır.
-
 def yuvarlak_dikdortgen(canvas, x1, y1, x2, y2, r=12, **kwargs):
     r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
     if r < 0:
@@ -842,27 +833,17 @@ class KuyrukArayuzu:
         buton_alan = tk.Frame(icerik, bg=self.renkler["panel"])
         buton_alan.pack(fill="x", padx=20, pady=(16, 20))
 
-        self.baslat_butonu = YuvarlakButon(
+        # Worker havuzu tek butonla başlatılıp durdurulur
+        self.worker_butonu = YuvarlakButon(
             buton_alan,
-            "▶  Başlat",
-            self.worker_baslat,
+            "▶  Workerları Başlat",
+            self.worker_ac_kapat,
             self.renkler["yesil"],
             self.renkler["yesil_hover"],
             yukseklik=40
         )
 
-        self.baslat_butonu.pack(side="left", fill="x", expand=True, padx=(0, 5))
-
-        self.durdur_butonu = YuvarlakButon(
-            buton_alan,
-            "■  Durdur",
-            self.worker_durdur,
-            self.renkler["kirmizi"],
-            self.renkler["kirmizi_hover"],
-            yukseklik=40
-        )
-
-        self.durdur_butonu.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        self.worker_butonu.pack(fill="x")
 
     # -------------------------------------------------
     # TABLO
@@ -1098,33 +1079,54 @@ class KuyrukArayuzu:
     # WORKER KONTROL
     # -------------------------------------------------
 
-    def worker_baslat(self):
+    # Worker havuzunu tek butonla açıp kapatır
+    def worker_ac_kapat(self):
         if self.worker_havuzu.calisiyor:
-            self.log_yaz("Worker havuzu zaten çalışıyor.")
+            self.worker_havuzu.durdur()
+            self.is_servisi.retry_kontrolunu_durdur()
+
+            self.sistem_durum.guncelle(
+                "Sistem Durduruldu",
+                self.renkler["kirmizi"],
+                self.renkler["kirmizi_soft"]
+            )
+
+            self.log_yaz("Worker havuzu durduruldu.")
+
+        else:
+            self.worker_havuzu.baslat()
+            self.is_servisi.retry_kontrolunu_baslat()
+
+            self.sistem_durum.guncelle(
+                "Sistem Çalışıyor",
+                self.renkler["yesil"],
+                self.renkler["yesil_soft"]
+            )
+
+            self.log_yaz(
+                f"{self.worker_havuzu.worker_sayisi} worker başlatıldı."
+            )
+
+        self.workerlari_yenile()
+        self.tabloyu_yenile()
+
+    # Worker butonunun yazısını ve rengini duruma göre günceller
+    def worker_butonu_guncelle(self):
+        if not hasattr(self, "worker_butonu"):
             return
 
-        self.worker_havuzu.baslat()
-        self.is_servisi.retry_kontrolunu_baslat()
+        if self.worker_havuzu.calisiyor:
+            self.worker_butonu.text = "■  Workerları Durdur"
+            self.worker_butonu.renk = self.renkler["kirmizi"]
+            self.worker_butonu.hover_renk = self.renkler["kirmizi_hover"]
+            self.worker_butonu.aktif_renk = self.renkler["kirmizi"]
+        else:
+            self.worker_butonu.text = "▶  Workerları Başlat"
+            self.worker_butonu.renk = self.renkler["yesil"]
+            self.worker_butonu.hover_renk = self.renkler["yesil_hover"]
+            self.worker_butonu.aktif_renk = self.renkler["yesil"]
 
-        self.sistem_durum.guncelle(
-            "Sistem Çalışıyor",
-            self.renkler["yesil"],
-            self.renkler["yesil_soft"]
-        )
-
-        self.log_yaz(f"{self.worker_havuzu.worker_sayisi} worker başlatıldı.")
-
-    def worker_durdur(self):
-        self.worker_havuzu.durdur()
-        self.is_servisi.retry_kontrolunu_durdur()
-
-        self.sistem_durum.guncelle(
-            "Sistem Durduruldu",
-            self.renkler["kirmizi"],
-            self.renkler["kirmizi_soft"]
-        )
-
-        self.log_yaz("Worker havuzu durduruldu.")
+        self.worker_butonu.durum_ayarla(True)
 
     # -------------------------------------------------
     # TABLO YENİLEME
@@ -1274,11 +1276,8 @@ class KuyrukArayuzu:
                     self.renkler["kirmizi_soft"]
                 )
 
-        calisiyor = self.worker_havuzu.calisiyor
-
-        if hasattr(self, "baslat_butonu"):
-            self.baslat_butonu.durum_ayarla(not calisiyor)
-            self.durdur_butonu.durum_ayarla(calisiyor)
+        # Başlat/Durdur butonu da worker durumuna göre yenilenir
+        self.worker_butonu_guncelle()
 
     # -------------------------------------------------
     # OTOMATİK YENİLEME

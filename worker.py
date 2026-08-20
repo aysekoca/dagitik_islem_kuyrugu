@@ -17,10 +17,7 @@ class WorkerHavuzu:
         self.workerlar = []
         self.calisiyor = False
 
-    # -------------------------------------------------
-    # WORKER HAVUZUNU BAŞLAT
-    # -------------------------------------------------
-
+    # Worker havuzunu başlatır
     def baslat(self):
         if self.calisiyor:
             return
@@ -28,6 +25,7 @@ class WorkerHavuzu:
         self.calisiyor = True
         self.workerlar = []
 
+        # Worker sayısı kadar ayrı thread oluşturulur
         for i in range(self.worker_sayisi):
             worker_adi = f"Worker-{i + 1}"
 
@@ -40,29 +38,40 @@ class WorkerHavuzu:
             thread.start()
             self.workerlar.append(thread)
 
-    # -------------------------------------------------
-    # WORKER HAVUZUNU DURDUR
-    # -------------------------------------------------
-
+    # Worker havuzunu tamamen durdurur
     def durdur(self):
+        if not self.calisiyor:
+            return
+
         self.calisiyor = False
 
-    # -------------------------------------------------
-    # HER WORKER'IN SÜREKLİ ÇALIŞAN DÖNGÜSÜ
-    # -------------------------------------------------
+        # Çalışan worker threadlerinin kapanması beklenir
+        for thread in self.workerlar:
+            if thread.is_alive():
+                thread.join(timeout=1.5)
 
+        self.workerlar = []
+
+    # Her workerın kuyruktan sürekli iş almasını sağlar
     def worker_dongusu(
         self,
         worker_adi
     ):
         while self.calisiyor:
 
+            # Sıradaki iş kuyruktan alınır
             is_id = self.is_kuyrugu.siradaki_isi_al(
-                timeout=1
+                timeout=0.2
             )
 
             if is_id is None:
                 continue
+
+            # Worker bu sırada durdurulduysa alınan iş tekrar kuyruğa bırakılır
+            if not self.calisiyor:
+                self.is_kuyrugu.kuyruga_ekle(is_id)
+                self.is_kuyrugu.is_tamamlandi()
+                break
 
             try:
                 self.isi_calistir(
@@ -73,10 +82,7 @@ class WorkerHavuzu:
             finally:
                 self.is_kuyrugu.is_tamamlandi()
 
-    # -------------------------------------------------
-    # İŞİ ÇALIŞTIR
-    # -------------------------------------------------
-
+    # Kuyruktan alınan işi çalıştırır
     def isi_calistir(
         self,
         is_id,
@@ -89,8 +95,7 @@ class WorkerHavuzu:
         if veri is None:
             return
 
-        # İş artık bekleyen durumda değilse
-        # ikinci kez çalıştırma.
+        # Aynı işin ikinci kez çalıştırılması engellenir
         if veri["durum"] != "BEKLIYOR":
             return
 
@@ -98,6 +103,7 @@ class WorkerHavuzu:
             datetime.now().isoformat()
         )
 
+        # İş çalışıyor durumuna alınır ve worker bilgisi kaydedilir
         self.veritabani.durum_guncelle(
             is_id,
             "CALISIYOR",
@@ -112,12 +118,14 @@ class WorkerHavuzu:
         )
 
         try:
+            # Görev türüne göre ilgili işlem çalıştırılır
             self.gorevi_uygula(veri)
 
             bitis_zamani = (
                 datetime.now().isoformat()
             )
 
+            # Başarılı iş tamamlandı durumuna alınır
             self.veritabani.durum_guncelle(
                 is_id,
                 "TAMAMLANDI",
@@ -132,16 +140,14 @@ class WorkerHavuzu:
             )
 
         except Exception as hata:
+            # Hata alan iş retry işlemine gönderilir
             self.hata_isle(
                 veri,
                 worker_adi,
                 str(hata)
             )
 
-    # -------------------------------------------------
-    # GÖREV TÜRÜNE GÖRE ÇALIŞTIR
-    # -------------------------------------------------
-
+    # Görev türüne göre hangi işlemin çalışacağını belirler
     def gorevi_uygula(
         self,
         veri
@@ -165,36 +171,27 @@ class WorkerHavuzu:
                 f"Bilinmeyen görev türü: {tur}"
             )
 
-    # -------------------------------------------------
-    # ÖRNEK GÖREVLER
-    # -------------------------------------------------
-
+    # Dosya işleme görevini temsil eder
     def dosya_isle(self):
         time.sleep(3)
 
+    # Rapor oluşturma görevini temsil eder
     def rapor_olustur(self):
         time.sleep(5)
 
+    # Eposta gönderme görevini temsil eder
     def eposta_gonder(self):
         time.sleep(2)
 
-    # -------------------------------------------------
-    # DLQ / RETRY TESTİ
-    # -------------------------------------------------
-
+    # Retry ve DLQ testi için bilinçli hata oluşturur
     def hata_testi(self):
         time.sleep(2)
 
-        # Test amacıyla bilinçli olarak
-        # her zaman hata oluşturuyoruz.
         raise Exception(
             "Test amacıyla görev başarısız oldu."
         )
 
-    # -------------------------------------------------
-    # HATA + RETRY + EXPONENTIAL BACKOFF
-    # -------------------------------------------------
-
+    # Hata alan işin retry ve DLQ sürecini yönetir
     def hata_isle(
         self,
         veri,
@@ -209,11 +206,8 @@ class WorkerHavuzu:
 
         if retry_sayisi <= max_retry:
 
-            # Exponential Backoff
-            #
-            # 1. retry → 2 saniye
-            # 2. retry → 4 saniye
-            # 3. retry → 8 saniye
+            # Exponential backoff
+            # 1 retry 2 saniye, 2 retry 4 saniye, 3 retry 8 saniye
             bekleme_suresi = (
                 2 ** retry_sayisi
             )
@@ -225,6 +219,7 @@ class WorkerHavuzu:
                 )
             )
 
+            # İş retry bekliyor durumuna alınır
             self.veritabani.retry_guncelle(
                 veri["id"],
                 retry_sayisi,
@@ -241,8 +236,7 @@ class WorkerHavuzu:
             )
 
         else:
-            # Maksimum retry sayısını geçti.
-            # İş artık Dead Letter Queue'ya düşer.
+            # Retry hakkı biten iş DLQ durumuna alınır
             self.veritabani.durum_guncelle(
                 veri["id"],
                 "BASARISIZ",

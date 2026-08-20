@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 
+# Sistemdeki bir işin sahip olduğu bilgileri tutar
 @dataclass
 class Is:
     id: Optional[int]
@@ -19,6 +20,7 @@ class Is:
     baslama_zamani: Optional[str] = None
     bitis_zamani: Optional[str] = None
 
+    # Veritabanından gelen sözlük verisini Is nesnesine dönüştürür
     @staticmethod
     def sozlukten_olustur(veri):
         return Is(

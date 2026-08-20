@@ -13,6 +13,7 @@ class IsServisi:
         self.veritabani = veritabani
         self.is_kuyrugu = is_kuyrugu
 
+        # Retry kontrolü için gerekli değişkenler oluşturuldu
         self.retry_thread = None
         self.retry_kontrol_calisiyor = False
 
@@ -26,12 +27,15 @@ class IsServisi:
     ):
         ad = ad.strip()
 
+        # Görev adının boş olması engellendi
         if not ad:
             return False, "Görev adı boş bırakılamaz."
 
+        # Idempotency key verilmezse benzersiz bir key oluşturuldu
         if idempotency_key is None:
             idempotency_key = str(uuid.uuid4())
 
+        # Yeni görev veritabanına kaydedildi
         is_id = self.veritabani.is_ekle(
             ad=ad,
             tur=tur,
@@ -40,6 +44,7 @@ class IsServisi:
             max_retry=max_retry
         )
 
+        # Aynı key ile tekrar görev eklenmesi engellendi
         if is_id is None:
             return (
                 False,
@@ -47,6 +52,7 @@ class IsServisi:
                 "bir görev zaten mevcut."
             )
 
+        # Kaydedilen görev iş kuyruğuna eklendi
         self.is_kuyrugu.kuyruga_ekle(is_id)
 
         return (
@@ -60,6 +66,7 @@ class IsServisi:
 
         self.retry_kontrol_calisiyor = True
 
+        # Retry kontrolü ayrı bir thread üzerinde başlatıldı
         self.retry_thread = threading.Thread(
             target=self.retry_kontrol_dongusu,
             daemon=True
@@ -79,6 +86,7 @@ class IsServisi:
 
             for veri in isler:
 
+                # Sadece retry bekleyen işler kontrol edildi
                 if veri["durum"] != "RETRY_BEKLIYOR":
                     continue
 
@@ -95,6 +103,7 @@ class IsServisi:
                 except ValueError:
                     continue
 
+                # Retry zamanı gelen iş tekrar bekliyor durumuna alındı
                 if zaman <= simdi:
 
                     self.veritabani.durum_guncelle(
@@ -103,8 +112,10 @@ class IsServisi:
                         worker=None
                     )
 
+                    # İş tekrar kuyruğa eklendi
                     self.is_kuyrugu.kuyruga_ekle(
                         veri["id"]
                     )
 
+            # Retry kontrolü her saniye tekrarlandı
             time.sleep(1)
